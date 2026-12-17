@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Simón Relámpago</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  body { font-family: system-ui, Arial, sans-serif; background: #10131a; color: #fff; min-height: 100dvh; display: flex; flex-direction: column; align-items: center; padding: 14px; }
+  h1 { font-size: 27px; text-align: center; }
+  .stats { display: flex; gap: 22px; margin: 10px 0; font-size: 14px; color: #c9d1e0; text-align: center; }
+  .stats b { color: #ffd23f; font-size: 19px; }
+  #board { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; width: min(92vw, 400px); aspect-ratio: 1; }
+  .pad { border: none; cursor: pointer; opacity: .45; transition: opacity .12s, transform .12s; touch-action: manipulation; }
+  .pad.on { opacity: 1; transform: scale(1.04); box-shadow: 0 0 34px currentColor; }
+  #pad0 { background: #22c55e; color: #22c55e; border-radius: 100% 28px 28px 28px; }
+  #pad1 { background: #ef4444; color: #ef4444; border-radius: 28px 100% 28px 28px; }
+  #pad2 { background: #eab308; color: #eab308; border-radius: 28px 28px 28px 100%; }
+  #pad3 { background: #3b82f6; color: #3b82f6; border-radius: 28px 28px 100% 28px; }
+  #msg { font-size: 20px; font-weight: 700; text-align: center; min-height: 50px; margin: 14px 0 8px; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+  button.action { border: none; border-radius: 999px; padding: 14px 30px; font-size: 18px; font-weight: 800; cursor: pointer; }
+  #start { background: #ffd23f; color: #111; }
+  #start:disabled { opacity: .4; }
+  #share { background: #2456a6; color: #fff; display: none; }
+  #sound { background: #1d2738; color: #fff; }
+  footer { margin-top: 14px; color: #8b95ab; font-size: 13px; }
+</style>
+</head>
+<body>
+<h1>🎵 Simón Relámpago</h1>
+<div class="stats">
+  <span>Nivel<br><b id="level">0</b></span>
+  <span>Puntos<br><b id="points">0</b></span>
+  <span>Vidas<br><b id="lives">❤️❤️❤️</b></span>
+  <span>Récord<br><b id="best">0</b></span>
+</div>
+<div id="board">
+  <button class="pad" id="pad0" aria-label="Verde"></button>
+  <button class="pad" id="pad1" aria-label="Rojo"></button>
+  <button class="pad" id="pad2" aria-label="Amarillo"></button>
+  <button class="pad" id="pad3" aria-label="Azul"></button>
+</div>
+<div id="msg">Memoriza la secuencia de colores y sonidos, y repítela. Tienes 3 vidas.</div>
+<div class="row">
+  <button class="action" id="start">▶ Empezar</button>
+  <button class="action" id="share">📤 Compartir récord</button>
+  <button class="action" id="sound">🔊 Sonido</button>
+</div>
+<footer>Un juego de Jose Morales Tomás</footer>
+<script>
+  const pads = [0, 1, 2, 3].map(i => document.getElementById('pad' + i));
+  const msg = document.getElementById('msg');
+  const startBtn = document.getElementById('start');
+  const shareBtn = document.getElementById('share');
+  const notes = [329.63, 261.63, 392.00, 440.00];
+  let sequence = [], playerStep = 0, accepting = false;
+  let lives = 3, points = 0, soundOn = true, audio = null;
+  let best = Number(localStorage.getItem('simon_best') || 0);
+  document.getElementById('best').textContent = best;
+
+  function beep(i, ms) {
+    if (soundOn) {
+      try {
+        audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+        const osc = audio.createOscillator(), gain = audio.createGain();
+        osc.frequency.value = notes[i]; osc.type = 'sine';
+        gain.gain.setValueAtTime(0.25, audio.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + ms / 1000);
+        osc.connect(gain).connect(audio.destination);
+        osc.start(); osc.stop(audio.currentTime + ms / 1000);
+      } catch (e) {}
+    }
+    if (navigator.vibrate) navigator.vibrate(30);
+  }
+  function flash(i, ms) {
+    return new Promise(resolve => {
+      pads[i].classList.add('on'); beep(i, ms);
+      setTimeout(() => { pads[i].classList.remove('on'); setTimeout(resolve, ms * 0.35); }, ms);
+    });
+  }
+  function showStats() {
+    document.getElementById('level').textContent = sequence.length;
+    document.getElementById('points').textContent = points;
+    document.getElementById('lives').textContent = '❤️'.repeat(Math.max(0, lives)) || '💔';
+    document.getElementById('best').textContent = best;
+  }
+  async function playSequence() {
+    accepting = false;
+    msg.textContent = '👀 Mira y escucha…';
+    const ms = Math.max(220, 520 - sequence.length * 22);
+    await new Promise(r => setTimeout(r, 600));
+    for (const step of sequence) await flash(step, ms);
+    playerStep = 0; accepting = true;
+    msg.textContent = '👆 Tu turno: repite la secuencia';
+  }
+  function nextLevel() {
+    sequence.push(Math.floor(Math.random() * 4));
+    showStats(); playSequence();
+  }
+  function gameOver() {
+    accepting = false;
+    const reached = sequence.length - 1;
+    if (reached > best) {
+      best = reached; localStorage.setItem('simon_best', best);
+      msg.textContent = '🏆 ¡Nuevo récord! Nivel ' + reached + ' · ' + points + ' puntos';
+    } else {
+      msg.textContent = '💥 Fin. Nivel ' + reached + ' · ' + points + ' puntos. Récord: ' + best;
+    }
+    showStats();
+    startBtn.disabled = false; startBtn.textContent = '▶ Jugar otra vez';
+    shareBtn.style.display = 'block';
+  }
+  pads.forEach((pad, i) => {
+    pad.addEventListener('pointerdown', async (e) => {
+      e.preventDefault();
+      if (!accepting) return;
+      accepting = false;
+      await flash(i, 220);
+      if (i !== sequence[playerStep]) {
+        lives--; showStats();
+        if (lives <= 0) { gameOver(); return; }
+        msg.textContent = '❌ Fallo. Te quedan ' + lives + ' vidas. Mira otra vez…';
+        setTimeout(playSequence, 900);
+        return;
+      }
+      points += 10 + sequence.length; showStats();
+      playerStep++;
+      if (playerStep === sequence.length) {
+        points += 50; showStats();
+        msg.textContent = '✅ ¡Bien! Nivel ' + (sequence.length + 1) + '…';
+        setTimeout(nextLevel, 700);
+      } else accepting = true;
+    });
+  });
+  startBtn.addEventListener('click', () => {
+    sequence = []; lives = 3; points = 0;
+    startBtn.disabled = true; shareBtn.style.display = 'none';
+    showStats(); nextLevel();
+  });
+  shareBtn.addEventListener('click', async () => {
+    const text = '🎵 En Simón Relámpago llegué al nivel ' + best + '. ¿Puedes superarme?';
+    if (navigator.share) { try { await navigator.share({ title: 'Simón Relámpago', text }); } catch (e) {} }
+    else { await navigator.clipboard.writeText(text); msg.textContent = '📋 Resultado copiado para compartir'; }
+  });
+  document.getElementById('sound').addEventListener('click', (e) => {
+    soundOn = !soundOn;
+    e.target.textContent = soundOn ? '🔊 Sonido' : '🔇 Silencio';
+  });
+  showStats();
+</script>
+</body>
+</html>
